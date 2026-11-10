@@ -57,7 +57,7 @@ inSim <- SpaDES.project::setupProject(
               "PredictiveEcology/Biomass_core@gmcs", 
               "PredictiveEcology/canClimateData@development",
               "PredictiveEcology/climateYear@development",
-              "PredictiveEcology/gmcsSummary"),
+              "PredictiveEcology/gmcsSummary@gmcs-pixel-maps"),
   studyArea = {
     sa <- reproducible::prepInputs(url = ecoUrl, 
                                    destinationPath = paths$inputPath, 
