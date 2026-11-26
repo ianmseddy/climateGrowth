@@ -10,7 +10,7 @@ ecozoneName <- "Montane Cordillera" #for studyAreaPSP
 ecodistrictName <- "Bowron_Valley" #for studyArea
 ecodistrictNumber <- 986
 ecoprovinceNumber <- "14.1"
-ecoprovinceName <- "Columbia_Montane"
+ecoprovinceName <- "Northern_Montane_Cordillera" # not used for labels; see ecoUnitName() below
 ecoregionNumber <- 207 # Eastern Continental Ranges (~39,000 km2); small enough for quick test runs
 ecoregionName <- "Eastern_Continental_Ranges"
 climateNormal <- 1981:2010 
@@ -21,12 +21,19 @@ ecoregionUrl <- "https://sis.agr.gc.ca/cansis/nsdb/ecostrat/region/ecoregion_shp
 
 
 #TODO: make function that switches between ecoprovince and ecodistrict - this is annoying
-ecoName <- ecoregionName
+# ecoName is set below, from ecoNumber
 ecoNumber <- ecoregionNumber
 ecoField <- "ECOREGION"
 ecoUrl <- ecoregionUrl
+# official name, looked up from the number so it can't drift from the area actually simulated
+ecoNamesCsv <- reproducible::prepInputs(url = "https://drive.google.com/file/d/12XhMO89LCTS8eu2RPhzpGGHUlXaCwa9x/view?usp=drive_link",
+                                        targetFile = "ecodistrict_names.csv", destinationPath = "inputs", fun = NA)
+source("R/ecoName.R")
+ecoName <- ecoUnitName(ecoField, ecoNumber, ecoNamesCsv)
 #these are kept in by LandR::sppInStudyArea but are inconsequential in the Columbia study area
 sppToDrop <- c("Abie_ama", "Tsug_mer", "Alnu_rub", "Lari_lar", "Pice_sit")
+# hybrid and unspecified spruce are treated as Engelmann (SCANFI maps the hybrid; the PSPs record it inconsistently)
+sppToEngelmann <- c("Pice_eng_gla", "Pice_sp")
 
 #TODO: pass normal 
 inSim <- SpaDES.project::setupProject(
@@ -49,11 +56,14 @@ inSim <- SpaDES.project::setupProject(
     spades.moduleCodeChecks = FALSE,
     Require.cloneFrom = Sys.getenv("R_LIBS_USER"),
     terra.memfrac = 0.1,
-    reproducible.inputPaths = "~/data"
+    reproducible.inputPaths = "~/data",
+    LandR.mergeHybridSpruce = "engelmann"
   ),
   functions = "R/makeClimateVariablesForModule.R",
   modules = c("ianmseddy/gmcsDataPrep@development", 
               "PredictiveEcology/Biomass_borealDataPrep@development", 
+              # ecoregionLayer: BEC zones (BC), Natural Subregions (AB), ecodistricts elsewhere
+              "PredictiveEcology/localEcozones@main",
               "PredictiveEcology/Biomass_core@gmcs", 
               "PredictiveEcology/canClimateData@development",
               "PredictiveEcology/climateYear@development",
@@ -85,6 +95,13 @@ inSim <- SpaDES.project::setupProject(
     sppEquiv <- LandR::sppEquivalencies_CA[LandR %in% species$speciesList,]
     sppEquiv[LANDIS_traits != "",] #Popu bal and popu tre are just "aspen"
     sppEquiv <- sppEquiv[!LandR %in% sppToDrop]
+    sppEquiv[LandR %in% sppToEngelmann, LandR := "Pice_eng"]
+  },
+  # PSP species names are standardised with this table (gmcsDataPrep); merge the same spruce as in sppEquiv
+  sppEquivLong = {
+    sppEquivLong <- data.table::copy(LandR::sppEquivalencies_CA)
+    # "spruce" (hybrid and unspecified) has no PSP biomass equation, so those trees would get zero biomass
+    sppEquivLong[LandR %in% sppToEngelmann, `:=`(LandR = "Pice_eng", PSP = "engelmann spruce")]
   },
   climateVariablesForGMCS = c("a_MAT" = "MAT", "a_CMI" = "CMI", #strong support for inclusion - e.g Luo and Chen
                               "aMAP" = "MAP", #weak correlation with other variables, so include (only 0.66 with summer precip.)
@@ -111,6 +128,9 @@ inSim <- SpaDES.project::setupProject(
   params = list(
     .globals = list(
       dataYear = 2020,
+      # canClimateData uses these to select the projection; gmcsSummary only records them as labels
+      climateGCM = "CNRM-ESM2-1",
+      climateSSP = 370,
       .plots = "png",
       sppEquivCol = "LandR", # will get a warning if this is not here
       .useCache = c(".inputObjects", "Init"),

@@ -16,3 +16,6 @@
 [submodule "modules/gmcsSummary"]
 	path = modules/gmcsSummary
 	url = https://github.com/PredictiveEcology/gmcsSummary
+[submodule "modules/localEcozones"]
+	path = modules/localEcozones
+	url = https://github.com/PredictiveEcology/localEcozones
