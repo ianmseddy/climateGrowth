@@ -1,6 +1,6 @@
 [submodule "modules/gmcsDataPrep"]
 	path = modules/gmcsDataPrep
-	url = https://github.com/ianmseddy/gmcsDataPrep
+	url = https://github.com/PredictiveEcology/gmcsDataPrep
 [submodule "modules/Biomass_borealDataPrep"]
 	path = modules/Biomass_borealDataPrep
 	url = https://github.com/PredictiveEcology/Biomass_borealDataPrep
@@ -19,3 +19,6 @@
 [submodule "modules/localEcozones"]
 	path = modules/localEcozones
 	url = https://github.com/PredictiveEcology/localEcozones
+[submodule "modules/gmcsClimateResponse"]
+	path = modules/gmcsClimateResponse
+	url = git@github.com:PredictiveEcology/gmcsClimateResponse

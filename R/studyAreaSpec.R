@@ -10,6 +10,7 @@
 studyAreaSpec <- function(name) {
   switch(name,
          Central_Laurentians = list(field = "ECOREGION", number = 101, ecozone = "Boreal Shield"), # Quebec boreal
+         Southern_Laurentians = list(field = "ECOREGION", number = 99, ecozone = "Boreal Shield"), # Quebec; most QC PSPs
          Eastern_Continental_Ranges = list(field = "ECOREGION", number = 207, ecozone = "Montane Cordillera"), # ~39,000 km2; quick test runs
          Bowron_Valley = list(field = "ECODISTRIC", number = 986, ecozone = "Montane Cordillera"),
          Northern_Montane_Cordillera = list(field = "ECOPROVINC", number = "14.1", ecozone = "Montane Cordillera"),

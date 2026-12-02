@@ -14,3 +14,8 @@ outputs
 .quarto
 pkgs/
 .posit/assistant/settings.json*
+logs/
+old_globals/
+outputs/Southern_Laurentians_CNRM-ESM2-1_SSP370_pspEcozone_rep01
+outputs/Southern_Laurentians_CNRM-ESM2-1_SSP370_pspEcozone_holdout10_rep01
+outputs/Southern_Laurentians_CNRM-ESM2-1_SSP370_pspClimate_holdout10_rep01

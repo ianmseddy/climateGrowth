@@ -1,3 +1,25 @@
+## The one workflow for every run. Don't copy it to make a variant: settings that differ between runs
+## are read from the variables below, which a run script (runs/*.R) sets before sourcing this file.
+## Settings that prove better become the defaults here.
+##
+## Run-specific variables (defaults in brackets):
+##   studyAreaName  a name in studyAreaSpec() ["Central_Laurentians"]
+##   times          list(start, end) [2020 to 2060]
+##   climateGCM     GCM for canClimateData ["CNRM-ESM2-1"]
+##   climateSSP     SSP for canClimateData [370]
+##   rep            replicate number [1]
+##   historical     TRUE to drive the run with 1991-2020 historical climate instead of projections [FALSE]
+##   psp            "climate" (PSPs chosen by climatic similarity to the study area) or "ecozone" (PSPs
+##                  in the study area's ecozone, from studyAreaSpec()) ["climate"]
+##   holdout        fraction of the PSPs within 50 km of the study area kept out of fitting, to score the
+##                  models on local plots; for comparing setups only, keep 0 for final runs [0]
+##   response       TRUE: no simulation; gmcsClimateResponse predicts growth and mortality for the initial,
+##                  fixed cohorts under every projected year, every 1991-2020 year and the normal [FALSE]
+##   runName        name of the run (scenario) [built from the above, without the replicate]
+##
+## Outputs: outputs/<runName>/rep<NN>/, one folder per replicate, as fireSense_summary and NRV_summary
+## expect; summarise the replicates with runs/summarise.R (gmcsSummary, mode = "multi").
+
 repos <- c("https://predictiveecology.r-universe.dev", getOption("repos"))
 source("https://raw.githubusercontent.com/PredictiveEcology/pemisc/refs/heads/development/R/getOrUpdatePkg.R")
 
@@ -6,96 +28,132 @@ getOrUpdatePkg(c("reproducible", "SpaDES.core"), c("21.2.99999", "2.1.8.9999"))
 # generic absolute path for anybody; but individual can change
 projectDir <- getwd()
 
-ecozoneName <- "Montane Cordillera" #for studyAreaPSP
-ecodistrictName <- "Bowron_Valley" #for studyArea
-ecodistrictNumber <- 986
-ecoprovinceNumber <- "14.1"
-ecoprovinceName <- "Columbia_Montane"
-ecoregionNumber <- 207 # Eastern Continental Ranges (~39,000 km2); small enough for quick test runs
-ecoregionName <- "Eastern_Continental_Ranges"
+## run settings: a run script's values, else these defaults
+setDefault <- function(name, value) if (!exists(name, envir = globalenv(), inherits = FALSE)) assign(name, value, envir = globalenv())
+setDefault("studyAreaName", "Central_Laurentians")
+setDefault("times", list(start = 2020, end = 2060))
+setDefault("climateGCM", "CNRM-ESM2-1")
+setDefault("climateSSP", 370)
+setDefault("rep", 1L)
+setDefault("historical", FALSE)
+setDefault("psp", "climate")
+setDefault("holdout", 0)
+setDefault("response", FALSE)
+stopifnot(psp %in% c("climate", "ecozone"))
+## climate scenario label, formatted as fireSense_summary's `climateScenario` (e.g. 'CNRM-ESM2-1_SSP370')
+climateScenario <- if (isTRUE(historical)) "historical" else paste0(climateGCM, "_SSP", climateSSP)
+setDefault("runName", paste(c(studyAreaName, climateScenario, paste0("psp", tools::toTitleCase(psp)),
+                              if (holdout > 0) paste0("holdout", round(100 * holdout)),
+                              if (isTRUE(response)) "climateResponse"),
+                            collapse = "_"))
+repDir <- sprintf("rep%02d", rep)
+message("Run: ", runName, " / ", repDir)
+
 climateNormal <- 1981:2010 
 # climateNormal should correspond to the age of the data used for simulation
-ecoprovinceUrl <- "https://sis.agr.gc.ca/cansis/nsdb/ecostrat/province/ecoprovince_shp.zip"
-ecodistrictUrl <- "https://sis.agr.gc.ca/cansis/nsdb/ecostrat/ecodistrct/ecodistrct_shp.zip"
-ecoregionUrl <- "https://sis.agr.gc.ca/cansis/nsdb/ecostrat/region/ecoregion_shp.zip"
+source("R/ecoName.R")
+source("R/studyAreaSpec.R")
+saSpec <- studyAreaSpec(studyAreaName)
+ecoNumber <- saSpec$number
+# official name, looked up from the number so it can't drift from the area actually simulated
+ecoNamesCsv <- reproducible::prepInputs(url = "https://drive.google.com/file/d/12XhMO89LCTS8eu2RPhzpGGHUlXaCwa9x/view?usp=drive_link",
+                                        targetFile = "ecodistrict_names.csv", destinationPath = "inputs", fun = NA)
+ecoName <- ecoUnitName(saSpec$field, ecoNumber, ecoNamesCsv)
+# hybrid and unspecified spruce are treated as Engelmann (SCANFI maps the hybrid; the PSPs record it inconsistently)
+sppToEngelmann <- c("Pice_eng_gla", "Pice_sp")
 
+## climate driving the run: projected years, or (historical) the 1991-2020 historical years stored
+## under "projected_" names, which is where climateYear and downstream modules look for them
+climVars <- c("a_MAT" = "MAT", "a_CMI" = "CMI", #strong support for inclusion - e.g Luo and Chen
+              "aMAP" = "MAP", #weak correlation with other variables, so include (only 0.66 with summer precip.)
+              # "a_MSP" = "MSP", #"a_FFP" = "FFP" #summer precip, frost-free period,
+              # "a_AHM" = "AHM",
+              #apparently seasonal normals aren't available :( might be fixed soon
+              "a_DD5" = "DD5", "aDD_0" = "DD_0", #
+              "a_SHM" = "SHM")
+#dropped summer precip, frost-free period, summer precip (may-sep), and summer moisture index
+#I believe we want to include summer heat moisture
+source("R/makeClimateVariablesForModule.R")
+annualClimate <- if (isTRUE(historical)) {
+  makeClimateVariablesForModule(unname(climVars), type = "historical",
+                                years = times$start:times$end, yearType = "historical_years") |>
+    setNames(paste0("projected_", unname(climVars)))
+} else {
+  makeClimateVariablesForModule(unname(climVars), type = "projected", years = times$start:2100)
+}
+## the climate response also needs the 1991-2020 years, which make up the normal (for the Jensen gap)
+if (isTRUE(response) && !isTRUE(historical)) {
+  annualClimate <- c(annualClimate,
+                     makeClimateVariablesForModule(unname(climVars), type = "historical",
+                                                   years = 1991:2020, yearType = "historical_years"))
+}
 
-#TODO: make function that switches between ecoprovince and ecodistrict - this is annoying
-ecoName <- ecoregionName
-ecoNumber <- ecoregionNumber
-ecoField <- "ECOREGION"
-ecoUrl <- ecoregionUrl
-#these are kept in by LandR::sppInStudyArea but are inconsequential in the Columbia study area
-sppToDrop <- c("Abie_ama", "Tsug_mer", "Alnu_rub", "Lari_lar", "Pice_sit")
+modules <- c("PredictiveEcology/gmcsDataPrep@main",
+             "PredictiveEcology/Biomass_borealDataPrep@development",
+             # ecoregionLayer: BEC zones (BC), Natural Subregions (AB), ecodistricts elsewhere
+             "PredictiveEcology/localEcozones@main",
+             "PredictiveEcology/canClimateData@development")
+modules <- c(modules, if (isTRUE(response)) {
+  # predictions for the fixed initial cohorts; no succession
+  "PredictiveEcology/gmcsClimateResponse@main"
+} else {
+  c("PredictiveEcology/Biomass_core@gmcs",
+    "PredictiveEcology/climateYear@development",
+    "PredictiveEcology/gmcsSummary@main")
+})
 
 #TODO: pass normal 
 inSim <- SpaDES.project::setupProject(
   paths = list(inputPath = "inputs", 
-               outputPath = "outputs", 
+               # one folder per run; outputs/ is gitignored
+               outputPath = file.path("outputs", runName, repDir), 
                modulePath = "modules", 
                projectPath = getwd(), 
                cachePath = "cache"),
   packages = c(
     "PredictiveEcology/reproducible", 
-    "PredictiveEcology/SpaDES.core@development", 
+    "PredictiveEcology/SpaDES.core@development (>= 3.2.1.9077)", # dirnamesFromSet(), repFiles() for gmcsSummary multi mode
     "terra" # "leaflet", "tidyterra",
   ), # for StudyArea visualization below
-  require = c("usethis", "ianmseddy/LandR.CS@development (>= 2.0.0.9005)"),
+  require = c("usethis", "ianmseddy/LandR.CS@development (>= 2.1.0.9001)"),
   useGit = "ianmseddy",
-  times = list(start = 2020, end = 2040),
+  times = times,
   options = list(
     "~/googledriveAuthentication.R", # has the above lines; each user can create their own file
+    # absolute path: a relative token cache failed to refresh mid-run under Rscript
+    gargle_oauth_cache = normalizePath(".secret"),
     repos = unique(c("predictiveecology.r-universe.dev", 'https://dmlc.r-universe.dev', getOption("repos"))),
     spades.moduleCodeChecks = FALSE,
     Require.cloneFrom = Sys.getenv("R_LIBS_USER"),
     terra.memfrac = 0.1,
-    reproducible.inputPaths = "~/data"
+    reproducible.destinationPathShared = "~/data",
+    LandR.mergeHybridSpruce = "engelmann"
   ),
   functions = "R/makeClimateVariablesForModule.R",
-  modules = c("ianmseddy/gmcsDataPrep@development", 
-              "PredictiveEcology/Biomass_borealDataPrep@development", 
-              "PredictiveEcology/Biomass_core@gmcs", 
-              "PredictiveEcology/canClimateData@development",
-              "PredictiveEcology/climateYear@development",
-              "PredictiveEcology/gmcsSummary@gmcs-pixel-maps"),
-  studyArea = {
-    sa <- reproducible::prepInputs(url = ecoUrl, 
-                                   destinationPath = paths$inputPath, 
-                                   fun = "terra::vect")
-    targetCRS <- terra::crs("EPSG:3348")
-    # EPSG:3348 (NAD83(CSRS) / Statistics Canada Lambert) are commonly used for large areas of Canada. 
-    sa <- sa[sa[[ecoField]][,1] %in% ecoNumber,]  |>
-      terra::project(targetCRS) 
-    sa <- terra::buffer(sa, 5000)
-    return(sa)
-  },  
+  modules = modules,
+  studyArea = studyAreaFromSpec(saSpec, paths$inputPath),
   rasterToMatch = {
-    rtm <- terra::rast(sa, res = c(240, 240), vals = 1) |>
-      reproducible::postProcess(maskTo = sa)
+    rtm <- terra::rast(studyArea, res = c(240, 240), vals = 1) |>
+      reproducible::postProcess(maskTo = studyArea)
   },
-  studyAreaPSP = {
-    ecozones <- reproducible::prepInputs(url = "https://sis.agr.gc.ca/cansis/nsdb/ecostrat/zone/ecozone_shp.zip",
-                                         destinationPath = paths$inputPath)
-    ecozones <- ecozones[ecozones$ZONE_NAME == ecozoneName,]
-  },
+  # without studyAreaPSP, gmcsDataPrep chooses PSPs by climatic similarity to the study area
+  studyAreaPSP = if (psp == "ecozone") studyAreaPSPFromSpec(saSpec, paths$inputPath) else NULL,
   sppEquiv = {
     species <- LandR::speciesInStudyArea(studyArea = studyArea, dPath = paths$inputPath, sppEquivCol = "LandR")
-    # spp <- grep("_Spp", species$speciesList, invert = TRUE, value = TRUE)
-    # column <- LandR::equivalentNameColumn(spp, LandR::sppEquivalencies_CA)
     sppEquiv <- LandR::sppEquivalencies_CA[LandR %in% species$speciesList,]
     sppEquiv[LANDIS_traits != "",] #Popu bal and popu tre are just "aspen"
-    sppEquiv <- sppEquiv[!LandR %in% sppToDrop]
+    sppEquiv[LandR %in% sppToEngelmann, LandR := "Pice_eng"]
+    # eastern white cedar has no LANDIS trait code; use the generic Thuja traits (defined for the Boreal Shield)
+    sppEquiv[LandR == "Thuj_occ", LANDIS_traits := "THUJ.SPP.ALL"]
   },
-  climateVariablesForGMCS = c("a_MAT" = "MAT", "a_CMI" = "CMI", #strong support for inclusion - e.g Luo and Chen
-                              "aMAP" = "MAP", #weak correlation with other variables, so include (only 0.66 with summer precip.)
-                              # "a_MSP" = "MSP", #"a_FFP" = "FFP" #summer precip, frost-free period,
-                              # "a_AHM" = "AHM", 
-                              #apparently seasonal normals aren't available :( might be fixed soon
-                              "a_DD5" = "DD5", "aDD_0" = "DD_0", #
-                              "a_SHM" = "SHM"),
-  #dropped summer precip, frost-free period, summer precip (may-sep), and summer moisture index
-  #I believe we want to include summer heat moisture
-  climateVariables = c(makeClimateVariablesForModule(unname(climateVariablesForGMCS), type= "projected", years = 2020:2100),
+  # PSP species names are standardised with this table (gmcsDataPrep); merge the same spruce as in sppEquiv
+  sppEquivLong = {
+    sppEquivLong <- data.table::copy(LandR::sppEquivalencies_CA)
+    # "spruce" (hybrid and unspecified) has no PSP biomass equation, so those trees would get zero biomass
+    sppEquivLong[LandR %in% sppToEngelmann, `:=`(LandR = "Pice_eng", PSP = "engelmann spruce")]
+  },
+  climateVariablesForGMCS = climVars,
+  climateVariables = c(annualClimate,
                        makeClimateVariablesForModule(unname(climateVariablesForGMCS), type = "historical", 
                                                      years = "1991_2020", yearType = "historical_period")
   ), 
@@ -107,10 +165,17 @@ inSim <- SpaDES.project::setupProject(
   params = list(
     .globals = list(
       dataYear = 2020,
+      # canClimateData uses these to select the projection
+      climateGCM = climateGCM,
+      climateSSP = climateSSP,
+      # label only (gmcsSummary)
+      climateScenario = climateScenario,
+      .runName = paste(runName, repDir, sep = "_"),
       .plots = "png",
       sppEquivCol = "LandR", # will get a warning if this is not here
       .useCache = c(".inputObjects", "Init"),
-      .studyAreaName = paste0(ecoName,ecoNumber, "_2020")
+      # also a cache key for study-area inputs, so it names the area only, not the run
+      .studyAreaName = paste0(ecoName, ecoNumber, "_2020")
     ), 
     gmcsDataPrep = list(
       minTrees = 10,
@@ -118,7 +183,11 @@ inSim <- SpaDES.project::setupProject(
       QCaction = c(2), 
       minDBH = 9.1, #7 for BC, 9 for many places. min DBH is all over the place, sometimes 0, sometimes 9
       # depending on jurisdiction, place, and year. 9 is defensible as a cut-off but we lose info about young plots. 
-      PSPperiod = c(1950, 2020)
+      PSPperiod = c(1950, 2020),
+      climateMatchThreshold = 1, # SD of the study area's climate; used without studyAreaPSP
+      climateMatchMinPlots = 1000,
+      holdoutFraction = holdout,
+      holdoutBuffer = 50000
     ), 
     Biomass_core = list(
       growthAndMortalityDrivers = "LandR.CS", 
