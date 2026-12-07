@@ -62,8 +62,8 @@ ecoName <- ecoUnitName(saSpec$field, ecoNumber, ecoNamesCsv)
 # hybrid and unspecified spruce are treated as Engelmann (SCANFI maps the hybrid; the PSPs record it inconsistently)
 sppToEngelmann <- c("Pice_eng_gla", "Pice_sp")
 
-## climate driving the run: projected years, or (historical) the 1991-2020 historical years stored
-## under "projected_" names, which is where climateYear and downstream modules look for them
+## climate driving the run: projected years, or (historical) the observed years, stored as "projected"
+## because that is where climateYear and LandR.CS read annual climate from
 climVars <- c("a_MAT" = "MAT", "a_CMI" = "CMI", #strong support for inclusion - e.g Luo and Chen
               "aMAP" = "MAP", #weak correlation with other variables, so include (only 0.66 with summer precip.)
               # "a_MSP" = "MSP", #"a_FFP" = "FFP" #summer precip, frost-free period,
@@ -73,22 +73,23 @@ climVars <- c("a_MAT" = "MAT", "a_CMI" = "CMI", #strong support for inclusion - 
               "a_SHM" = "SHM")
 #dropped summer precip, frost-free period, summer precip (may-sep), and summer moisture index
 #I believe we want to include summer heat moisture
-source("R/makeClimateVariablesForModule.R")
+## growth and mortality respond to the mean climate of the `climateWindow` years ending in each climate year
+## (gmcsDataPrep sets it from its fitting data: the median interval, under the 10-year maxIntervalPeriod).
+## climateRunIn is the number of years requested BEFORE the start year: 9 gives 2011-2020 for a 2020 start,
+## i.e. 10 years including the start year, enough for a window of up to 10 (projections begin in 2011)
+climateRunIn <- 9
 annualClimate <- if (isTRUE(historical)) {
-  makeClimateVariablesForModule(unname(climVars), type = "historical",
-                                years = times$start:times$end, yearType = "historical_years") |>
-    setNames(paste0("projected_", unname(climVars)))
+  LandR.CS::makeClimateVariables(climVars, "historical", years = (times$start - climateRunIn):times$end,
+                                 storeAs = "projected")
 } else {
-  makeClimateVariablesForModule(unname(climVars), type = "projected", years = times$start:2100)
+  LandR.CS::makeClimateVariables(climVars, "projected", years = (times$start - climateRunIn):2100)
 }
 ## the climate response also needs the 1991-2020 years, which make up the normal (for the Jensen gap)
 if (isTRUE(response) && !isTRUE(historical)) {
-  annualClimate <- c(annualClimate,
-                     makeClimateVariablesForModule(unname(climVars), type = "historical",
-                                                   years = 1991:2020, yearType = "historical_years"))
+  annualClimate <- c(annualClimate, LandR.CS::makeClimateVariables(climVars, "historical", years = 1991:2020))
 }
 
-modules <- c("PredictiveEcology/gmcsDataPrep@main",
+modules <- c("PredictiveEcology/gmcsDataPrep@development",
              "PredictiveEcology/Biomass_borealDataPrep@development",
              # ecoregionLayer: BEC zones (BC), Natural Subregions (AB), ecodistricts elsewhere
              "PredictiveEcology/localEcozones@main",
@@ -115,7 +116,7 @@ inSim <- SpaDES.project::setupProject(
     "PredictiveEcology/SpaDES.core@development (>= 3.2.1.9077)", # dirnamesFromSet(), repFiles() for gmcsSummary multi mode
     "terra" # "leaflet", "tidyterra",
   ), # for StudyArea visualization below
-  require = c("usethis", "ianmseddy/LandR.CS@development (>= 2.1.0.9001)"),
+  require = c("usethis", "ianmseddy/LandR.CS@development (>= 2.1.0.9004)"),
   useGit = "ianmseddy",
   times = times,
   options = list(
@@ -129,7 +130,6 @@ inSim <- SpaDES.project::setupProject(
     reproducible.destinationPathShared = "~/data",
     LandR.mergeHybridSpruce = "engelmann"
   ),
-  functions = "R/makeClimateVariablesForModule.R",
   modules = modules,
   studyArea = studyAreaFromSpec(saSpec, paths$inputPath),
   rasterToMatch = {
@@ -153,15 +153,21 @@ inSim <- SpaDES.project::setupProject(
     sppEquivLong[LandR %in% sppToEngelmann, `:=`(LandR = "Pice_eng", PSP = "engelmann spruce")]
   },
   climateVariablesForGMCS = climVars,
+  # the normals that anomalies are measured against
   climateVariables = c(annualClimate,
-                       makeClimateVariablesForModule(unname(climateVariablesForGMCS), type = "historical", 
-                                                     years = "1991_2020", yearType = "historical_period")
+                       LandR.CS::makeClimateVariables(climateVariablesForGMCS, "historical", years = "1991_2020",
+                                                      yearType = "historical_period")
   ), 
   cceArgs = list(quote(historicalClimateRasters),#need for normals 
                  quote(gcsModel),
                  quote(mcsModel), 
                  quote(climateVariablesForGMCS),
-                 quote(currentClimateRasters)),
+                 quote(currentClimateRasters),
+                 # climate window: LandR.CS averages projectedClimateRasters over the climateWindow years
+                 # ending in climateYear; other modules still read single-year currentClimateRasters
+                 quote(climateWindow),
+                 quote(projectedClimateRasters),
+                 quote(climateYear)),
   params = list(
     .globals = list(
       dataYear = 2020,
@@ -192,6 +198,11 @@ inSim <- SpaDES.project::setupProject(
     Biomass_core = list(
       growthAndMortalityDrivers = "LandR.CS", 
       gmcsGrowthLimits = c(33,300)
+    ),
+    # after the projections end, climateYear samples a climate year; sample only years whose climate window
+    # (<= 10 years) lies within the projections, i.e. not the run-in years
+    climateYear = list(
+      samplingRange = times$start:2100
     )
   )
 )
