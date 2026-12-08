@@ -39,6 +39,7 @@ setDefault("historical", FALSE)
 setDefault("psp", "climate")
 setDefault("holdout", 0)
 setDefault("response", FALSE)
+setDefault("responseCores", NA_integer_)
 stopifnot(psp %in% c("climate", "ecozone"))
 ## climate scenario label, formatted as fireSense_summary's `climateScenario` (e.g. 'CNRM-ESM2-1_SSP370')
 climateScenario <- if (isTRUE(historical)) "historical" else paste0(climateGCM, "_SSP", climateSSP)
@@ -201,6 +202,10 @@ inSim <- SpaDES.project::setupProject(
     ),
     # after the projections end, climateYear samples a climate year; sample only years whose climate window
     # (<= 10 years) lies within the projections, i.e. not the run-in years
+    # NA: the module default (half the cores, at most 8)
+    gmcsClimateResponse = list(
+      cores = responseCores
+    ),
     climateYear = list(
       samplingRange = times$start:2100
     )
