@@ -10,7 +10,8 @@
 ##   rep            replicate number [1]
 ##   historical     TRUE to drive the run with 1991-2020 historical climate instead of projections [FALSE]
 ##   psp            "climate" (PSPs chosen by climatic similarity to the study area) or "ecozone" (PSPs
-##                  in the study area's ecozone, from studyAreaSpec()) ["climate"]
+##                  in the study area's ecozone, from studyAreaSpec()) ["ecozone"; equal holdout skill in
+##                  Southern Laurentians and Fraser Basin, and climate matching extrapolates more]
 ##   holdout        fraction of the PSPs within 50 km of the study area kept out of fitting, to score the
 ##                  models on local plots; for comparing setups only, keep 0 for final runs [0]
 ##   response       TRUE: no simulation; gmcsClimateResponse predicts growth and mortality for the initial,
@@ -36,7 +37,7 @@ setDefault("climateGCM", "CNRM-ESM2-1")
 setDefault("climateSSP", 370)
 setDefault("rep", 1L)
 setDefault("historical", FALSE)
-setDefault("psp", "climate")
+setDefault("psp", "ecozone")
 setDefault("holdout", 0)
 setDefault("response", FALSE)
 setDefault("responseCores", NA_integer_)
@@ -50,16 +51,17 @@ setDefault("runName", paste(c(studyAreaName, climateScenario, paste0("psp", tool
 repDir <- sprintf("rep%02d", rep)
 message("Run: ", runName, " / ", repDir)
 
-climateNormal <- 1981:2010 
-# climateNormal should correspond to the age of the data used for simulation
 source("R/ecoName.R")
 source("R/studyAreaSpec.R")
 saSpec <- studyAreaSpec(studyAreaName)
 ecoNumber <- saSpec$number
-# official name, looked up from the number so it can't drift from the area actually simulated
 ecoNamesCsv <- reproducible::prepInputs(url = "https://drive.google.com/file/d/12XhMO89LCTS8eu2RPhzpGGHUlXaCwa9x/view?usp=drive_link",
                                         targetFile = "ecodistrict_names.csv", destinationPath = "inputs", fun = NA)
+# official name, looked up from the number so it can't drift from the area actually simulated (still checked
+# when a label is used, for areas joining several units)
 ecoName <- ecoUnitName(saSpec$field, ecoNumber, ecoNamesCsv)
+if (!is.null(saSpec$label)) ecoName <- saSpec$label
+ecoNumberLabel <- if (length(ecoNumber) > 1) paste0(min(ecoNumber), "-", max(ecoNumber)) else ecoNumber
 # hybrid and unspecified spruce are treated as Engelmann (SCANFI maps the hybrid; the PSPs record it inconsistently)
 sppToEngelmann <- c("Pice_eng_gla", "Pice_sp")
 
@@ -182,7 +184,7 @@ inSim <- SpaDES.project::setupProject(
       sppEquivCol = "LandR", # will get a warning if this is not here
       .useCache = c(".inputObjects", "Init"),
       # also a cache key for study-area inputs, so it names the area only, not the run
-      .studyAreaName = paste0(ecoName, ecoNumber, "_2020")
+      .studyAreaName = paste0(ecoName, ecoNumberLabel, "_2020")
     ), 
     gmcsDataPrep = list(
       minTrees = 10,
