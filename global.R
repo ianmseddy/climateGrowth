@@ -9,9 +9,10 @@
 ##   climateSSP     SSP for canClimateData [370]
 ##   rep            replicate number [1]
 ##   historical     TRUE to drive the run with 1991-2020 historical climate instead of projections [FALSE]
-##   psp            "climate" (PSPs chosen by climatic similarity to the study area) or "ecozone" (PSPs
-##                  in the study area's ecozone, from studyAreaSpec()) ["ecozone"; equal holdout skill in
-##                  Southern Laurentians and Fraser Basin, and climate matching extrapolates more]
+##   psp            "climate" (PSPs chosen by climatic similarity to the study area), "ecozone" (PSPs
+##                  in the study area's ecozone, from studyAreaSpec()) or "all" (every PSP: one global model)
+##                  ["ecozone"; equal holdout skill in Southern Laurentians and Fraser Basin, and climate
+##                  matching extrapolates more]
 ##   holdout        fraction of the PSPs within 50 km of the study area kept out of fitting, to score the
 ##                  models on local plots; for comparing setups only, keep 0 for final runs [0]
 ##   response       TRUE: no simulation; gmcsClimateResponse predicts growth and mortality for the initial,
@@ -44,7 +45,7 @@ setDefault("responseCores", NA_integer_)
 ## xgboost objective of the mortality model (gmcsDataPrep `mortalityObjective`); runs with another objective are
 ## named with it (e.g. "_tweedie"), so they don't overwrite the default runs
 setDefault("mortalityObjective", "reg:squarederror")
-stopifnot(psp %in% c("climate", "ecozone"))
+stopifnot(psp %in% c("climate", "ecozone", "all"))
 ## climate scenario label, formatted as fireSense_summary's `climateScenario` (e.g. 'CNRM-ESM2-1_SSP370')
 climateScenario <- if (isTRUE(historical)) "historical" else paste0(climateGCM, "_SSP", climateSSP)
 setDefault("runName", paste(c(studyAreaName, climateScenario, paste0("psp", tools::toTitleCase(psp)),
@@ -144,7 +145,7 @@ inSim <- SpaDES.project::setupProject(
       reproducible::postProcess(maskTo = studyArea)
   },
   # without studyAreaPSP, gmcsDataPrep chooses PSPs by climatic similarity to the study area
-  studyAreaPSP = if (psp == "ecozone") studyAreaPSPFromSpec(saSpec, paths$inputPath) else NULL,
+  studyAreaPSP = if (psp %in% c("ecozone", "all")) studyAreaPSPFromSpec(saSpec, paths$inputPath, all = psp == "all") else NULL,
   sppEquiv = {
     species <- LandR::speciesInStudyArea(studyArea = studyArea, dPath = paths$inputPath, sppEquivCol = "LandR")
     sppEquiv <- LandR::sppEquivalencies_CA[LandR %in% species$speciesList,]

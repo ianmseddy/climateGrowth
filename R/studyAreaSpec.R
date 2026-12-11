@@ -55,7 +55,9 @@ studyAreaFromSpec <- function(spec, dPath, crs = "EPSG:3348", buffer = 5000) {
 #'
 #' @param spec output of `studyAreaSpec()`.
 #' @param dPath directory for downloads.
-studyAreaPSPFromSpec <- function(spec, dPath) {
+studyAreaPSPFromSpec <- function(spec, dPath, all = FALSE) {
   ecozones <- reproducible::prepInputs(url = ecoShapeUrl("ZONE_NAME"), destinationPath = dPath)
+  ## all = TRUE: every ecozone, i.e. all PSPs (a single global model; 3 plots off the coast are outside all)
+  if (all) return(terra::aggregate(ecozones))
   ecozones[ecozones$ZONE_NAME %in% spec$ecozone, ]
 }
