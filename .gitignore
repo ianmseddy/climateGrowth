@@ -17,3 +17,6 @@ pkgs/
 .posit/assistant/settings.json*
 logs/
 old_globals/
+outputs/Fraser_Basin_CNRM-ESM2-1_SSP370_pspEcozone_climateResponse/rep01
+outputs/Wabasca_CNRM-ESM2-1_SSP370_pspEcozone_climateResponse/rep01
+outputs/Southern_Laurentians_CNRM-ESM2-1_SSP370_pspEcozone_climateResponse_window/rep01

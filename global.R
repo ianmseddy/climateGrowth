@@ -41,11 +41,15 @@ setDefault("psp", "ecozone")
 setDefault("holdout", 0)
 setDefault("response", FALSE)
 setDefault("responseCores", NA_integer_)
+## xgboost objective of the mortality model (gmcsDataPrep `mortalityObjective`); runs with another objective are
+## named with it (e.g. "_tweedie"), so they don't overwrite the default runs
+setDefault("mortalityObjective", "reg:squarederror")
 stopifnot(psp %in% c("climate", "ecozone"))
 ## climate scenario label, formatted as fireSense_summary's `climateScenario` (e.g. 'CNRM-ESM2-1_SSP370')
 climateScenario <- if (isTRUE(historical)) "historical" else paste0(climateGCM, "_SSP", climateSSP)
 setDefault("runName", paste(c(studyAreaName, climateScenario, paste0("psp", tools::toTitleCase(psp)),
                               if (holdout > 0) paste0("holdout", round(100 * holdout)),
+                              if (mortalityObjective != "reg:squarederror") sub("^reg:", "", mortalityObjective),
                               if (isTRUE(response)) "climateResponse"),
                             collapse = "_"))
 repDir <- sprintf("rep%02d", rep)
@@ -196,7 +200,8 @@ inSim <- SpaDES.project::setupProject(
       climateMatchThreshold = 1, # SD of the study area's climate; used without studyAreaPSP
       climateMatchMinPlots = 1000,
       holdoutFraction = holdout,
-      holdoutBuffer = 50000
+      holdoutBuffer = 50000,
+      mortalityObjective = mortalityObjective
     ), 
     Biomass_core = list(
       growthAndMortalityDrivers = "LandR.CS", 
